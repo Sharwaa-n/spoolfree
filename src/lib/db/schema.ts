@@ -57,6 +57,11 @@ export interface UnmanagedQueue {
   /** Why it was kept or matched. */
   reason?: string | null;
   error?: string | null;
+  /**
+   * 0.9.6, user scope only: when the logon task acted (UTC, from its result file). Every sync re-reports that file
+   * until the next logon, so the server audits a per-user removal only once per value (unmanagedAuditEntries).
+   */
+  at?: string | null;
 }
 
 /**

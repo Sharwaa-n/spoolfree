@@ -283,4 +283,20 @@ Describe 'Unmanaged settings and per-user results' {
         ConvertTo-SpoolfreeUnmanagedEntry -Entry ([pscustomobject]@{ queue = 'q'; class = 'other'; action = 'kept' }) -Scope 'user:x' | Should -BeNullOrEmpty
         ConvertTo-SpoolfreeUnmanagedEntry -Entry ([pscustomobject]@{ class = 'virtual'; action = 'kept' }) -Scope 'user:x' | Should -BeNullOrEmpty
     }
+    It 'stamps entries with the time the logon task acted, never with a time from the file content (0.9.6)' {
+        $src = [pscustomobject]@{ queue = '\\srv\q'; class = 'print-server-connection'; action = 'removed'; at = '1999-01-01T00:00:00Z' }
+        (ConvertTo-SpoolfreeUnmanagedEntry -Entry $src -Scope 'user:x' -At '2026-11-26T11:08:00Z')['at'] | Should -Be '2026-11-26T11:08:00Z'
+        (ConvertTo-SpoolfreeUnmanagedEntry -Entry $src -Scope 'user:x').Contains('at') | Should -BeFalse
+    }
+    It 'reads the per-user result files with the file write time as at' {
+        $dir = Join-Path $TestDrive 'UserTakeover'
+        New-Item -ItemType Directory -Path $dir | Out-Null
+        $file = Join-Path $dir 'S-1-5-21-1.unmanaged.json'
+        Set-Content -LiteralPath $file -Value '[{"queue":"\\\\srv\\q","class":"print-server-connection","action":"removed"}]' -Encoding UTF8
+        (Get-Item -LiteralPath $file).LastWriteTimeUtc = [datetime]::new(2026, 11, 26, 11, 8, 0, [DateTimeKind]::Utc)
+        $r = @(Get-SpoolfreeUserUnmanagedResults -Path $dir)
+        $r.Count | Should -Be 1
+        $r[0]['at'] | Should -Be '2026-11-26T11:08:00Z'
+        $r[0]['scope'] | Should -BeLike 'user:*'
+    }
 }

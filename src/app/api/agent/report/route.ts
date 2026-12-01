@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AgentAuthError, authenticateAgent } from "@/lib/agent-auth";
 import { db, schema } from "@/lib/db";
-import { AGENT_DRIVER_STATES, AGENT_UPDATE_STATES, REMOVE_UNMANAGED_MODES, UNMANAGED_ACTIONS, UNMANAGED_CLASSES } from "@/lib/db/schema";
+import { AGENT_DRIVER_STATES, AGENT_UPDATE_STATES, REMOVE_UNMANAGED_MODES, UNMANAGED_ACTIONS, UNMANAGED_CLASSES, type AgentReport } from "@/lib/db/schema";
 import { learnedUuids, unmanagedAuditEntries } from "@/lib/unmanaged";
 
 const opt = (max: number) => z.string().max(max).nullable().optional();
@@ -104,6 +104,8 @@ const Report = z.object({
         action: z.enum(UNMANAGED_ACTIONS),
         reason: lenient(512),
         error: lenient(1000),
+        /** 0.9.6: when the logon task acted (user scope). */
+        at: lenient(40),
       }),
     )
     .max(300)
@@ -158,9 +160,10 @@ export async function POST(req: Request) {
  * ports of the PC's own Spoolfree queues, legacy queues matched by UUID, MAC or serial) are added to the printers.
  * Best effort: a failure here never fails the report.
  */
-async function afterReport(agent: { objectGuid: string; computerName: string }, report: z.output<typeof Report>) {
+async function afterReport(agent: { objectGuid: string; computerName: string; lastReport: AgentReport | null }, report: z.output<typeof Report>) {
   try {
-    const entries = unmanagedAuditEntries(report);
+    // agent.lastReport is the previous report (read before this one was stored): re-reported per-user results are skipped.
+    const entries = unmanagedAuditEntries(report, agent.lastReport);
     if (entries.length) {
       await db()
         .insert(schema.auditLog)
