@@ -11,7 +11,7 @@
 
 Set-StrictMode -Version 2.0
 
-$script:AgentVersion = '0.9.5'
+$script:AgentVersion = '0.9.6'
 $script:RegistryRoot = 'HKLM:\SOFTWARE\Spoolfree'
 $script:PrinterRegistry = 'HKLM:\SOFTWARE\Spoolfree\Printers'
 $script:CommentPrefix = 'Managed by Spoolfree'
@@ -2932,8 +2932,12 @@ function Get-SpoolfreeUnmanagedReplacement {
 }
 
 function ConvertTo-SpoolfreeUnmanagedEntry {
-    <# Pure: a validated unmanaged report entry from the logon task's file (strings capped, scope from the file owner), or $null. #>
-    param($Entry, [Parameter(Mandatory)][string]$Scope)
+    <#
+    Pure: a validated unmanaged report entry from the logon task's file (strings capped, scope from the file owner), or
+    $null. 0.9.6: -At (the file's write time, UTC) tells the server when the logon task acted, so a result that every
+    sync re-reports until the next logon is audited once.
+    #>
+    param($Entry, [Parameter(Mandatory)][string]$Scope, [AllowEmptyString()][string]$At = '')
     $action = [string](Get-SpoolfreeProperty $Entry 'action')
     if (@('report', 'kept', 'would-remove', 'removed', 'failed') -notcontains $action) { return $null }
     $class = [string](Get-SpoolfreeProperty $Entry 'class')
@@ -2959,6 +2963,7 @@ function ConvertTo-SpoolfreeUnmanagedEntry {
     }
     $err = & $cap (Get-SpoolfreeProperty $Entry 'error') 1000
     if ($err) { $o['error'] = $err }
+    if ($At) { $o['at'] = & $cap $At 40 }
     return $o
 }
 
@@ -2973,8 +2978,9 @@ function Get-SpoolfreeUserUnmanagedResults {
             $owner = (Get-Acl -LiteralPath $f.FullName).Owner
             $data = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json
         } catch { continue }
+        $at = $f.LastWriteTimeUtc.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
         foreach ($e in @($data)) {
-            $entry = ConvertTo-SpoolfreeUnmanagedEntry -Entry $e -Scope "user:$owner"
+            $entry = ConvertTo-SpoolfreeUnmanagedEntry -Entry $e -Scope "user:$owner" -At $at
             if ($entry) { $out.Add($entry) }
             if ($out.Count -ge $Max) { return $out.ToArray() }
         }

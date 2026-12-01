@@ -186,6 +186,27 @@ describe("reports", () => {
     expect(e.map((x) => x.action)).toEqual(["agent.unmanaged_removed", "agent.unmanaged_remove_failed"]);
     expect(e[1].details).toMatchObject({ queue: "B", error: "denied" });
   });
+
+  it("audits a per-user result once, not on every sync that re-reports it (0.9.6)", () => {
+    const user = u({ action: "removed", queue: "\\\\srv\\Q", scope: "user:EXAMPLE\\user1", at: "2026-11-26T11:08:00Z" });
+    // first report after the logon: audited
+    expect(unmanagedAuditEntries(report([user]), null)).toHaveLength(1);
+    // next syncs re-report the same file: skipped (case-insensitive scope and queue)
+    expect(unmanagedAuditEntries(report([user]), report([user]))).toHaveLength(0);
+    expect(unmanagedAuditEntries(report([user]), report([{ ...user, scope: "USER:example\\USER1", queue: "\\\\SRV\\q" }]))).toHaveLength(0);
+    // a later logon removed it again: new time, audited again
+    expect(unmanagedAuditEntries(report([{ ...user, at: "2026-11-27T03:00:00Z" }]), report([user]))).toHaveLength(1);
+    // another user, or removed -> failed, is new
+    expect(unmanagedAuditEntries(report([{ ...user, scope: "user:EXAMPLE\\user2" }]), report([user]))).toHaveLength(1);
+    expect(unmanagedAuditEntries(report([{ ...user, action: "failed", error: "denied" }]), report([user]))).toHaveLength(1);
+  });
+
+  it("dedups per-user results from older agents without at, and never machine-scope removals", () => {
+    const old = u({ action: "removed", queue: "\\\\srv\\Q", scope: "user:EXAMPLE\\user1" });
+    expect(unmanagedAuditEntries(report([old]), report([old]))).toHaveLength(0);
+    const machine = u({ action: "removed", queue: "Old Copier", scope: "machine" });
+    expect(unmanagedAuditEntries(report([machine]), report([machine]))).toHaveLength(1);
+  });
 });
 
 describe("learnedUuids", () => {

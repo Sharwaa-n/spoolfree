@@ -246,10 +246,21 @@ export function learnedUuids(
   return out;
 }
 
-/** Audit entries for queues an agent removed (or failed to remove) under "Remove unmanaged printers"; at most `max`. */
-export function unmanagedAuditEntries(report: Pick<AgentReport, "unmanaged">, max = 50) {
+const isUserScope = (u: Pick<UnmanagedQueue, "scope">) => u.scope.toLowerCase().startsWith("user:");
+const userEntryKey = (u: Pick<UnmanagedQueue, "scope" | "queue" | "action" | "at">) =>
+  [u.scope.toLowerCase(), u.queue.toLowerCase(), u.action, u.at ?? ""].join("\u0000");
+
+/**
+ * Audit entries for queues an agent removed (or failed to remove) under "Remove unmanaged printers"; at most `max`.
+ * 0.9.6: per-user entries come from the logon task's result file, which every sync re-reports until the next logon.
+ * One that the previous report already carried (same scope, queue, action and `at`) was audited then and is skipped;
+ * machine-scope entries are always new (the sync itself acted).
+ */
+export function unmanagedAuditEntries(report: Pick<AgentReport, "unmanaged">, previous?: Pick<AgentReport, "unmanaged"> | null, max = 50) {
+  const seen = new Set((previous?.unmanaged ?? []).filter(isUserScope).map(userEntryKey));
   return (report.unmanaged ?? [])
     .filter((u) => u.action === "removed" || u.action === "failed")
+    .filter((u) => !(isUserScope(u) && seen.has(userEntryKey(u))))
     .slice(0, max)
     .map((u) => ({
       action: u.action === "removed" ? "agent.unmanaged_removed" : "agent.unmanaged_remove_failed",
