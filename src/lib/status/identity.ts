@@ -49,8 +49,9 @@ export async function refreshIdentity(
   const next = mergeIdentity({ deviceUuid: p.deviceUuid, macAddresses: p.macAddresses }, { uuid, model, snmpMacs });
   // 0.9.0: another device answers at this address: the WSD UUIDs agents reported for the old one are dropped too.
   const deviceChanged = !!p.deviceUuid && next.deviceUuid !== p.deviceUuid;
-  // The stored 1284 device ID is kept when this lookup did not read one, as before; the serial follows it.
-  const nextDeviceId = deviceId ?? p.deviceId;
+  // The stored 1284 device ID is kept when this lookup did not read one, as before; the serial follows it. When another
+  // device answers, the old device's ID (and so its make, model and serial) is not carried over to the new one.
+  const nextDeviceId = deviceId ?? (deviceChanged ? null : p.deviceId);
   const serial = mergeSerial(
     { serialNumber: p.serialNumber, serialNumberSource: p.serialNumberSource },
     { fromDeviceId: serialFromDeviceId(nextDeviceId), fromSnmp: snmpSerial, deviceChanged },
@@ -66,7 +67,7 @@ export async function refreshIdentity(
       deviceUuid: next.deviceUuid,
       macAddresses: next.macAddresses,
       identityCheckedAt: now,
-      ...(deviceId ? { deviceId } : {}),
+      ...(deviceId || deviceChanged ? { deviceId: nextDeviceId } : {}),
       ...(deviceChanged ? { extraUuids: [] } : {}),
       ...serial,
       ...(changed ? { inventoryChangedAt: now } : {}),

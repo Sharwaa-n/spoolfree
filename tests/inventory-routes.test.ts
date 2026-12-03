@@ -289,6 +289,12 @@ describe("identity lookup (serial number)", () => {
     pg.snmp = { macs: [], serial: Buffer.from("SNMP123456\0") };
     await refreshIdentity(await load(q.id));
     expect(await load(q.id)).toMatchObject({ serialNumber: "SNMP123456", serialNumberSource: "snmp" });
+
+    // Another device answers (new printer-uuid) without a 1284 device ID: the old device's ID and serial are dropped.
+    pg.ipp.attrs = { "printer-uuid": ["urn:uuid:4c9f3b0e-1d2a-4b3c-8d4e-5f6a7b8c9d0e"] };
+    pg.snmp = { macs: null, serial: undefined };
+    await refreshIdentity(await load(p.id));
+    expect(await load(p.id)).toMatchObject({ deviceId: null, serialNumber: null, serialNumberSource: null });
   });
 });
 
